@@ -1102,8 +1102,18 @@
     }
   }
 
+  function isRealEmail(value){
+    const email = String(value || '').trim();
+    return email.length <= 254 && /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email);
+  }
+
   async function sendAgreementLink(){
     if(!currentBookingData) return;
+    const storedEmail = String(currentBookingData.customer_email || '').trim();
+    if(!isRealEmail(storedEmail)){
+      alert('The email on this booking (' + (storedEmail || 'blank') + ') is not a real email address. Nothing was sent. Correct it, save the booking, then try again.');
+      return;
+    }
     const btn = document.getElementById('sendAgreementBtn');
     btn.disabled = true; btn.textContent = 'Sending...';
     const { data, error } = await sb.functions.invoke('create-agreement-link', { body: { bookingId: currentBookingData.id } });
