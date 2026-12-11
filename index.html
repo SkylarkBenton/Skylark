@@ -150,6 +150,9 @@
     background-repeat:no-repeat; background-position:right 12px center; padding-right:32px;
   }
   .row2{ display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:end; }
+  .row2.contact-row{ align-items:start; }
+  .field-contact-actions{ margin-top:6px; }
+  .field-contact-actions:empty{ display:none; }
   .row3{ display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px; align-items:end; }
   .row3.date-source-row{ align-items:end; }
   @media (max-width:520px){
@@ -171,7 +174,20 @@
   .btn.danger{ background:transparent; border:1px solid var(--danger); color:#F0938F; }
   .view-row{ display:flex; gap:12px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
   .view-k{ flex:0 0 110px; color:var(--muted); font-size:11px; letter-spacing:0.5px; text-transform:uppercase; padding-top:2px; }
-  .view-v{ flex:1; color:var(--cream); white-space:pre-wrap; word-break:break-word; text-transform:none; }
+  .view-v{ flex:1; min-width:0; color:var(--cream); white-space:pre-wrap; word-break:break-word; text-transform:none; }
+  .contact-actions{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:8px; max-width:100%; }
+  a.contact-link{
+    color:inherit; text-decoration:underline; text-underline-offset:3px;
+    text-decoration-color:rgba(232,232,236,0.45); padding:4px 0;
+  }
+  a.contact-link:hover{ color:var(--red-lt); text-decoration-color:var(--red-lt); }
+  a.contact-text{
+    display:inline-flex; align-items:center; justify-content:center;
+    min-height:32px; padding:4px 10px; font-family:inherit; font-size:12px; font-weight:500; line-height:1;
+    color:var(--muted); text-decoration:none; border:1px solid var(--line); border-radius:20px; white-space:nowrap;
+  }
+  a.contact-text:hover{ color:var(--cream); border-color:var(--red); }
+  a.contact-link:focus-visible, a.contact-text:focus-visible{ outline:1px solid var(--red); outline-offset:2px; }
   .close-x{ position:absolute; top:16px; right:16px; background:none; border:none; color:var(--muted); font-size:20px; cursor:pointer; }
 
   /* Login */
@@ -294,9 +310,17 @@
 
     <div class="field"><label>Customer Name</label><input type="text" id="f_name" placeholder="Jane Doe"></div>
 
-    <div class="row2">
-      <div class="field"><label>Phone</label><input type="tel" id="f_phone"></div>
-      <div class="field"><label>Email</label><input type="email" id="f_email"></div>
+    <div class="row2 contact-row">
+      <div class="field">
+        <label>Phone</label>
+        <input type="tel" id="f_phone" oninput="syncContactLinks()">
+        <div id="phoneLinks" class="contact-actions field-contact-actions"></div>
+      </div>
+      <div class="field">
+        <label>Email</label>
+        <input type="email" id="f_email" oninput="syncContactLinks()">
+        <div id="emailLinks" class="contact-actions field-contact-actions"></div>
+      </div>
     </div>
 
     <div class="row2">
@@ -806,6 +830,73 @@
   }
 
   // ---- VIEW (read-only) ----
+  // Contact links — keep in sync with lib/contact-links.mjs.
+  // escPicker here is escapeHtml there.
+  const CONTACT_PLACEHOLDERS = new Set(['-', '—', '–', 'n/a', 'na', 'n.a.', 'n.a', 'none', 'null', 'undefined', 'tbd', 'unknown', '.']);
+  function isContactPlaceholder(value){
+    const s = String(value ?? '').trim().toLowerCase();
+    return s === '' || CONTACT_PLACEHOLDERS.has(s);
+  }
+  function phoneDialString(value){
+    if(value == null) return null;
+    const raw = String(value).trim();
+    if(!raw || isContactPlaceholder(raw)) return null;
+    if(/[a-z]/i.test(raw)) return null;
+    const normalized = raw.replace(/[\s().\u2010\u2011\u2012\u2013\u2014-]/g, '');
+    if(!/^\+?\d{7,15}$/.test(normalized)) return null;
+    return normalized;
+  }
+  function phoneHref(value){
+    const dial = phoneDialString(value);
+    return dial ? 'tel:' + dial : null;
+  }
+  function smsHref(value){
+    const dial = phoneDialString(value);
+    return dial ? 'sms:' + dial : null;
+  }
+  function emailHref(value){
+    if(value == null) return null;
+    const email = String(value).trim();
+    if(!email || isContactPlaceholder(email) || email.length > 254) return null;
+    if(/\s/.test(email)) return null;
+    const at = email.indexOf('@');
+    if(at <= 0 || email.lastIndexOf('@') !== at || at === email.length - 1) return null;
+    return 'mailto:' + email;
+  }
+  function phoneContactHtml(value){
+    const dial = phoneDialString(value);
+    if(!dial) return escPicker(value);
+    const display = String(value).trim();
+    return `<span class="contact-actions"><a class="contact-link" href="${escPicker('tel:' + dial)}" onclick="event.stopPropagation()">${escPicker(display)}</a><a class="contact-text" href="${escPicker('sms:' + dial)}" onclick="event.stopPropagation()">Text</a></span>`;
+  }
+  function emailContactHtml(value){
+    const href = emailHref(value);
+    if(!href) return escPicker(value);
+    const display = String(value).trim();
+    return `<a class="contact-link" href="${escPicker(href)}" onclick="event.stopPropagation()">${escPicker(display)}</a>`;
+  }
+  function phoneActionHtml(value){
+    const dial = phoneDialString(value);
+    if(!dial) return '';
+    return `<a class="contact-text" href="${escPicker('tel:' + dial)}" onclick="event.stopPropagation()">Call</a><a class="contact-text" href="${escPicker('sms:' + dial)}" onclick="event.stopPropagation()">Text</a>`;
+  }
+  function emailActionHtml(value){
+    const href = emailHref(value);
+    if(!href) return '';
+    return `<a class="contact-text" href="${escPicker(href)}" onclick="event.stopPropagation()">Email</a>`;
+  }
+  function viewValueHtml(key, value){
+    if(key === 'Phone') return phoneContactHtml(value);
+    if(key === 'Email') return emailContactHtml(value);
+    return escPicker(value);
+  }
+  function syncContactLinks(){
+    const phoneEl = document.getElementById('phoneLinks');
+    const emailEl = document.getElementById('emailLinks');
+    if(!phoneEl || !emailEl) return;
+    phoneEl.innerHTML = phoneActionHtml(document.getElementById('f_phone').value);
+    emailEl.innerHTML = emailActionHtml(document.getElementById('f_email').value);
+  }
   let viewBooking = null;
   function fmtViewDate(iso){
     if(!iso) return '';
@@ -849,7 +940,7 @@
     ].filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '');
     document.getElementById('viewTitle').textContent = booking.customer_name || '(no name yet)';
     document.getElementById('viewBody').innerHTML = rows.map(([k, v]) => `<div class="view-row">
-        <div class="view-k">${escPicker(k)}</div><div class="view-v">${escPicker(v)}</div></div>`).join('');
+        <div class="view-k">${escPicker(k)}</div><div class="view-v">${viewValueHtml(k, v)}</div></div>`).join('');
     document.getElementById('bookingViewOverlay').classList.add('open');
   }
   function closeBookingView(){
@@ -914,6 +1005,7 @@
     refundBtn.classList.toggle('hidden', !canRefund);
     refundBtn.disabled = false;
     refundBtn.textContent = 'Cancel & refund deposit';
+    syncContactLinks();
   }
   function closeModal(){
     document.getElementById('bookingOverlay').classList.remove('open');
@@ -1061,6 +1153,7 @@
     document.getElementById('f_rate').value = priceForDate(eventDate);
     document.getElementById('f_heard_about').value = inq.heard_about || '';
     document.getElementById('modalTitle').textContent = 'Convert Inquiry to Booking';
+    syncContactLinks();
   }
 
   async function dismissInquiry(id){
